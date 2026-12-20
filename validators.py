@@ -46,8 +46,16 @@ class IPAddressValidator(CustomValidator):
     def validate(self, instance, request):
         from ipam.models.ip import Prefix
 
+        if (instance.address == ''):
+            return
+
         if instance.custom_field_data['ipaddress_dhcp_enable']:
             # IPv6 moment
+            if instance.address.version == 6:
+                self.fail("DHCP for ipv6 is not currently supported")
+                return
+
+            # This is here so that this will work once dhcp for v6 is set up
             mask_size = 32 if instance.address.version == 4 else 128
 
             net = f"{instance.address.ip}/{mask_size}"
