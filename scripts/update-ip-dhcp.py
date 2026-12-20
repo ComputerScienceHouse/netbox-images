@@ -14,7 +14,20 @@ from netbox_kea.reservations import (
 from dcim.models import Interface
 from utilities.exceptions import AbortScript
 
+"""
+TODOs:
+  - hostname support
+  - bluecat :)
+  - change all the helper functions to deal with strings of the subnets rather than netbox prefix objects
+"""
+
 def get_prefix_and_dhcp_source(address):
+  """
+  Get the prefix an address lives in, along with what dhcp provider it's using
+
+  Returns:
+    tuple[Prefix, str]: A tuple with the prefix and name of dhcp source
+  """
   parent_prefixes = list(
     Prefix.objects.filter(
       prefix__net_contains_or_equals=address
@@ -37,14 +50,29 @@ def get_prefix_and_dhcp_source(address):
   return parent_prefixes[0], prefix_dhcp_source
 
 def create_kea_dhcpv4_reservation(address, mac, prefix):
+  """
+  Creates a dhcp v4 reservation in kea
+
+  Parameters:
+    adddress (str): the scoped ip address to create (129.21.49.10/24)
+    mac (str): the mac address to reserve
+    prefix (Prefix): the prefix the address lives in
+  """
   subnet = str(prefix)
 
+  # identity is how kea IDs a reservation
+  # We want to do it by mac address
   identity = ReservationIdentity("hw-address", mac)
 
   server = Server.objects.get(name="dhcp01-dsp")
 
+  # find the subnet id in kea of the current prefix
+  # subnet at this point is 129.21.49.0/24
   subnet_id = -1
 
+  # Not really sure what dictacts that this is how it needs to be done with the `with` statement
+  # but it's done that way here 
+  # https://github.com/marcinpsk/netbox-kea-ng/blob/ff40dd7e958fa12766f937a4a1fa00a704eae922/netbox_kea/config_write.py#L226
   with subnet_catalogue.mutation(server, 4) as scope:
     subnet_result = scope.find_by_cidr(subnet)
 
@@ -53,12 +81,12 @@ def create_kea_dhcpv4_reservation(address, mac, prefix):
 
     subnet_id = subnet_result.identity.subnet_id
   
-  # None is subnet id
+  # Check if there's currently a reservation
   current_reservation = reservation_reads.read_by_identity(server, 4, subnet_id, identity)
-  
 
   if current_reservation:
-    # edit
+    # edit the existing reservation, fuckass method because why don't you write python this way :)
+    # (this is what the python-netbox-ng library needs)
     def build_reservation_change(subnet, catalogue):
       return ReservationChange(
         addresses=SetValue((ip_parse.ip_address(address.split('/')[0]),)),
@@ -69,7 +97,7 @@ def create_kea_dhcpv4_reservation(address, mac, prefix):
 
     return outcome.application == 'applied', outcome
   else:
-    # create new
+    # create new reservation
     def build_reservation(subnet, catalogue):
       return IPv4Reservation(
         scope=InSubnetReservationScope(subnet.identity),
@@ -83,14 +111,26 @@ def create_kea_dhcpv4_reservation(address, mac, prefix):
     return outcome.application == 'applied', outcome
 
 def try_delete_kea_dhcpv4_reservation(address, mac, prefix):
+  """
+  Deletes a kea dhcp v4 reservation if it exists
+
+  Parameters:
+    address (str): the address of the reservation to delete
+    mac (str): mac address of the reservation to delete
+    prefix (Prefix): mac address of the reservation to delete
+  """
   subnet = str(prefix)
 
   identity = ReservationIdentity("hw-address", mac)
 
   server = Server.objects.get(name="dhcp01-dsp")
 
+  # Find subnet id of the current ip address/prefix
   subnet_id = -1
 
+  # Not really sure what dictacts that this is how it needs to be done with the `with` statement
+  # but it's done that way here 
+  # https://github.com/marcinpsk/netbox-kea-ng/blob/ff40dd7e958fa12766f937a4a1fa00a704eae922/netbox_kea/config_write.py#L226
   with subnet_catalogue.mutation(server, 4) as scope:
     subnet_result = scope.find_by_cidr(subnet)
 
@@ -99,7 +139,7 @@ def try_delete_kea_dhcpv4_reservation(address, mac, prefix):
 
     subnet_id = subnet_result.identity.subnet_id
   
-  # None is subnet id
+  # Delete it if it exists :)
   current_reservation = reservation_reads.read_by_identity(server, 4, subnet_id, identity)
 
   if current_reservation:
@@ -110,6 +150,17 @@ def try_delete_kea_dhcpv4_reservation(address, mac, prefix):
   return True, None
 
 def handle_ip_dhcp_reservation(address, mac, dhcp_enabled, prefix = None, dhcp_source = None):
+  """
+  Handles creating, modifying, or deleting a dhcp reservation
+
+  Parameters:
+    address (str): ip address of reservation
+    mac (str): mac address of reservation
+    dhcp_enabled (bool): if dhcp should be enabled for the reservation
+    prefix (Prefix): Netbox IPAM Prefix of the reservation, calculated if not provided
+    dhcp_source (str): source of dhcp for the ip address, calculated if not provided
+  """
+
   if dhcp_source is None or prefix is None:
     prefix, dhcp_source = get_prefix_and_dhcp_source(address)
 
