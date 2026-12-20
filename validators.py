@@ -42,3 +42,31 @@ class DNSValidator(CustomValidator):
         if records.exists():
             self.fail("Record of given type for this name in this zone already exists!", field='name')
 
+class IPAddressValidator(CustomValidator):
+    def validate(self, instance, request):
+        from ipam.models.ip import Prefix
+
+        if instance.custom_field_data['ipaddress_dhcp_enable']:
+            # IPv6 moment
+            mask_size = 32 if instance.address.version == 4 else 128
+
+            net = f"{instance.address.ip}/{mask_size}"
+
+            parent_prefixes = list(
+                Prefix.objects.filter(
+                    prefix__net_contains=net,
+                    vrf=instance.vrf
+                )
+            )
+
+            parent_prefixes.sort(key=lambda pre: pre.prefix.prefixlen)
+
+            for prefix in parent_prefixes:
+                if 'prefix_dhcp_source' not in prefix.custom_field_data:
+                    continue
+
+                if prefix.custom_field_data['prefix_dhcp_source'] is not None:
+                    return
+
+            self.fail("DHCP IP is not in a dhcp-enabled prefix")
+

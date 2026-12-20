@@ -124,10 +124,13 @@ CORS_ORIGIN_REGEX_WHITELIST = [
 # Specify any custom validators here, as a mapping of model to a list of validators classes. Validators should be
 # instances of or inherit from CustomValidator.
 # from extras.validators import CustomValidator
-from .validators import DNSValidator
+from .validators import DNSValidator, IPAddressValidator
 CUSTOM_VALIDATORS = {
   'netbox_dns.record': (
     DNSValidator(),
+  ),
+  'ipam.ipaddress': (
+    IPAddressValidator(),
   ),
   # 'dcim.site': [
   #     CustomValidator({
@@ -253,6 +256,7 @@ PAGINATE_COUNT = 50
 PLUGINS = [
         "netbox_topology_views",
         "netbox_dns",
+        "netbox_kea",
         ]
 
 PLUGINS_CONFIG = {

@@ -28,6 +28,9 @@ services:
         - action: sync
           path: ./scripts
           target: /opt/netbox/netbox/scripts
+        - action: sync+restart
+          path: ./validators.py
+          target: /opt/netbox/netbox/netbox/validators.py
 
   netbox-rqworker:
     build:
